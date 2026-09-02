@@ -3,8 +3,8 @@
 # Name    update_google_chrome_stable
 # Author  Paul Blackburn
 # Purpose Update google-chrome-stable
-version=1.0
-# Updated Wed  2 Sep 10:39:09 BST 2026
+version=1.1
+# Updated Wed  2 Sep 12:33:13 BST 2026
 
 # Updates
 # 2026_09_02  bugfix wget d/l, added "urpmi.update -a" to re-sync local urpmi lists
@@ -339,7 +339,7 @@ installed_package_version=$(echo ${package_name_and_version} | sed -e "s/${packa
 package_version_available=$(urpmq -i ${package} 2> /dev/null | grep Version | awk '{print $3}')
 
 tstamp "package version  available is: ${package_version_available}"
-tstamp "package version  installes is: ${installed_package_version}"
+tstamp "package version  installed is: ${installed_package_version}"
 
 if [ ${package_version_available} = ${installed_package_version} ]; then
 	warning "No new version available"
@@ -382,5 +382,4 @@ if [ "${failed}" = "true" ]; then
         exec 2>&4
         < ${log} mail -s "${cmd} on $(hostname)" ${notify}
 fi
-
 
