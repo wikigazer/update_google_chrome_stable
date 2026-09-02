@@ -1,0 +1,386 @@
+#! /bin/sh
+
+# Name    update_google_chrome_stable
+# Author  Paul Blackburn
+# Purpose Update google-chrome-stable
+version=1.0
+# Updated Wed  2 Sep 10:39:09 BST 2026
+
+# Updates
+# 2026_09_02  bugfix wget d/l, added "urpmi.update -a" to re-sync local urpmi lists
+# 2026_08_29  Now check we have google-chrome-stable URPMI repo configured
+
+
+# functions -------------------------------------------------------------
+
+usage() {
+
+        cat <<eeooff
+${cmd} checks for and installs latest google-chrome-stable (if newer than installed version)
+
+${cmd} is normally run by user as needed
+Please report bugs/suggestions/comments to: ${default_notify}
+eeooff
+
+}
+
+fatal() {
+        echo "${cmd} fatal: ${1}" >&2
+        exit 1
+}
+
+error() {
+        echo "${cmd} error: ${1}" >&2
+}
+
+warning() {
+        echo "${cmd} warning: ${1}" >&2
+}
+
+tstamp() {
+        echo $(date +%Y_%m_%d_at_%H:%M:%S) ${cmd}: ${1}
+}
+
+doit() {
+        tstamp "${1}"
+        eval ${1}
+
+        retcode=$?
+        if [ ${retcode} != 0 ]; then
+                error "\$?=${retcode}"
+        fi
+}
+
+elapsed_time () {
+        start=${1}
+        end=${2}
+
+#       echo debug: elapsed_time ${start} ${end}
+        unset x
+        unset y
+
+        if [ ${start} = ${end} ]; then
+                echo -n "zero seconds"
+        fi
+
+        let elapsed_seconds=${end}-${start}
+        let days=${elapsed_seconds}/86400
+        let days_sec=${days}*86400
+
+        let x=${elapsed_seconds}-${days_sec}
+        let hours=${x}/3600
+        let hours_sec=${hours}*3600
+       
+        let x=${days_sec}+${hours_sec}
+        let y=${elapsed_seconds}-${x}
+        let mins=${y}/60
+        let mins_sec=${mins}*60
+
+        let x=${days_sec}+${hours_sec}+${mins_sec}
+        let secs=${elapsed_seconds}-${x}
+
+        if [ ${days} != 0 ]; then
+                if [ ${days} = 1 ]; then
+                        echo -n "1 day "
+                else
+                        echo -n "${days} days "
+                fi
+        fi
+
+        if [ ${hours} != 0 ]; then
+                if [ ${hours} = 1 ]; then
+                        echo -n "1 hour "
+                else
+                        echo -n "${hours} hours "
+                fi
+        fi
+
+
+        if [ ${mins} != 0 ]; then
+                if [ ${mins} = 1 ]; then
+                        echo -n "1 minute "
+                else
+                        echo -n "${mins} minutes "
+                fi
+        fi
+
+        if [ ${secs} != 0 ]; then
+                if [ ${secs} = 1 ]; then
+                        echo -n "1 second "
+                else
+                        echo -n "${secs} seconds"
+                fi
+        fi
+
+        echo
+}
+
+trap_cleanup () {                # tidy up on receipt of signal (ctrl-C, etc)
+        tstamp "trap_cleanup commenced"
+
+        doit "rm ${lockfile}"
+
+        epoch_now=$(date +%s)
+        tstamp "total duration $(elapsed_time ${start_epoch} ${epoch_now})"
+
+        tstamp "trap_cleanup completed"
+        exit 1
+}
+
+# end functions section
+
+# set initial values ----------------------------------------------------------------------
+
+cmd=$(basename $0)
+cmdline="${cmd} $*"
+logdir=~/logs
+log=${logdir}/$(date '+%Y_%m_%d_%H:%M')_${cmd}_log
+
+lockfile=/tmp/${cmd}_lockfile
+tempfile=/tmp/${cmd}_tempfile_$$
+
+# Configure the following for your needs: #LOCAL
+
+default_notify=Your.email@wherever.org    # set to email to be notified of errors #LOCAL
+default_notify=
+
+
+# main starts here ------------------------------------------------------------------------
+
+start_epoch=$(date +%s)
+
+# set interrupt signal trap routine
+
+for signal in 1 2 3 15; do
+trap "echo \"interrupted by signal ${signal}\"; trap_cleanup; exit 1" ${signal}
+done
+
+case "${1}" in
+        -? | -help | -usage | --?| --help | --usage )
+                usage
+                exit
+                ;;
+esac
+
+mkdir -p ${logdir} 2>/dev/null          # make sure we have a $logdir
+
+#echo "stdout and stderr now being written to ${log}"
+exec 4>&2
+exec 3>&1
+exec 1>${log}
+exec 2>&1
+
+tstamp "commenced $(dirname ${0})/${cmd} version ${version} on $(date '+%a %d %h %y')"
+
+
+# sanity checking starts here
+
+tstamp "Check we are running on Linux"
+os=$(uname)
+
+if [ "${os}" != "Linux" ]; then
+        fatal "This is ${os} but we want Linux! Bye-bye!"
+else
+        tstamp "Good news: this is Linux and we are happy penguins! :-)"
+fi
+
+tstamp "Check for machine type: only supported on x86"
+machine=$(uname -m)
+case ${machine} in
+	x86_64 )
+                tstamp "Good! Supported machine type: ${machine}"
+                ;;
+        i386 | i486 | i586 | i686  )
+                fatal "Not supported on: machine type: ${machine}"
+                ;;
+        * )
+                fatal "Hmm? Unknown machine type: ${machine}"
+                ;;
+esac
+
+#tstamp "Test for Linux distribution type"
+
+distro="unknown"
+file=/etc/redhat-release
+if [ -s ${file} ]; then
+        distro="RedHat"
+fi
+
+file=/etc/SuSE-release
+if [ -s ${file} ]; then
+        distro="SuSE"
+fi
+
+file=/etc/mandrake-release
+if [ -s ${file} ]; then
+        distro="Mandrake"
+fi
+
+file=/etc/mandriva-release
+if [ -s ${file} ]; then
+        distro="Mandriva"
+fi
+
+file=/etc/mageia-release
+if [ -s ${file} ]; then
+        distro="Mageia"
+fi
+
+file=/etc/debian_version
+if [ -s ${file} ]; then
+        distro="Debian"
+fi
+
+file=/etc/slackware-version
+if [ -s ${file} ]; then
+        distro="Slackware"
+fi
+
+file=/etc/turbolinux-version
+if [ -s ${file} ]; then
+        distro="TurboLinux"
+fi
+
+
+#tstamp "Test for Linux distribution version"
+case ${distro} in
+        RedHat )        distro_version=$(cat /etc/redhat-release)
+                        ;;
+        SuSE )          distro_version=$(cat /etc/SuSE-release)
+                        ;;
+        Mandrake )      distro_version=$(cat /etc/mandrake-release)
+                        ;;
+        Mandriva )      distro_version=$(cat /etc/mandriva-release)
+                        ;;
+        Mageia )        distro_version=$(cat /etc/mageia-release)
+                        ;;
+        Debian )        distro_version=$(cat /etc/debian_version)
+                        ;;
+        Slackware )     distro_version=$(cat /etc/slackware-version)
+                        ;;
+        TurboLinux )    distro_version=$(cat /etc/turbolinux-version)
+                        ;;
+        * )             distro_version="unknown"
+                        ;;
+esac
+
+if [ ${distro} = "Mageia" ]; then
+	tstamp "Supported on ${distro}"
+else
+	fatal " Not supported on ${distro}"
+fi
+tstamp "Distribution is: ${distro_version}"
+
+
+# crack command line arguments
+while [ ! -z "${1}" ]; do
+        case ${1} in
+                -notify )
+                        shift
+                        if [ -z "${1}" ]; then
+                                fatal "missing notify email address"
+                        else
+                                notify=${1}
+                        fi
+                        ;;
+                -notify*)
+                        notify=$(echo ${1} | cut -c8-)
+                        ;;
+                -help | -? | -usage )
+                        usage
+                        exit
+                        ;;
+                *)
+                        warning "unknown command line argument: ${1}"
+                        usage
+                        exit 1
+                        ;;
+        esac
+        shift
+done
+
+if [ -z "${notify}" ]; then
+        notify=${default_notify}
+fi
+
+# end of (most) sanity checking ---------------------------------------
+
+tstamp "Check if we have the google-chrome-stable URPMI repo configured"
+
+grep -q "google-chrome http://dl.google.com/linux/chrome/rpm/stable/x86_64" /etc/urpmi/urpmi.cfg
+if [ $? = 0 ]; then
+	tstamp "found URPMI repository configuration for google-chrome-stable"
+else
+	warning "No URPMI repository configuration for google-chrome-stable found. Adding now."
+	doit "urpmi.addmedia --update google-chrome http://dl.google.com/linux/chrome/rpm/stable/$(uname -m | sed -e "s/i.86/i386/")     # define Google Chrome Stable URPMI source"
+fi
+
+doit "urpmq --list-media | grep chrome  # list URPMI repo name for google-chrome-stable"
+
+doit "/bin/sudo urpmi.update -a  # update all media for list of available packages"
+
+tstamp "Determine currently installed google-chrome-stable version (if any)"
+
+package="google-chrome-stable"
+
+already_installed="false"
+rpm -q ${package} 2>&1 > /dev/null && already_installed="true" || already_installed="false"
+
+if [ ${already_installed} = "false" ]; then
+	tstamp "${package} is not installed. Installing now"
+else
+	tstamp "Already installed: $(rpm -q ${package})"
+fi
+
+
+package_name_and_version=$(rpm -q ${package})
+installed_package_version=$(echo ${package_name_and_version} | sed -e "s/${package}-//" -e "s/-1$//")
+
+package_version_available=$(urpmq -i ${package} 2> /dev/null | grep Version | awk '{print $3}')
+
+tstamp "package version  available is: ${package_version_available}"
+tstamp "package version  installes is: ${installed_package_version}"
+
+if [ ${package_version_available} = ${installed_package_version} ]; then
+	warning "No new version available"
+else
+	tstamp "Current version is ${installed_package_version} and new version ${package_version_available} is now available. Installing new version."
+
+	basename="http://dl.google.com/linux/chrome/rpm/stable/x86_64/${package}-"
+	suffixname="-1.x86_64.rpm"
+	URL=${basename}${package_version_available}${suffixname}
+	download_name="~/Downloads/${package}-${package_version_available}${suffixname}"
+
+	doit "/bin/sudo urpme google-chrome-stable  # step-1: remove current version of google-chrome-stable"
+	doit "(cd ~/Downloads && wget -O - ${URL} >${download_name})       # step-2: download new version (overwriting prervious if any)"
+
+##doit "(cd ~/Downloads && wget http://dl.google.com/linux/chrome/rpm/stable/x86_64/google-chrome-stable-152.0.7977.64-1.x86_64.rpm)    # step-2: download new version"
+
+	doit "ls -lh ${download_name}               # step-2b: list downloaded rpm file"
+
+	doit "rpm --checksig -v  ${download_name}   # step-3: verify download"
+
+## doit "(cd ~/Downloads && rpm --checksig -v google-chrome-stable-152.0.7977.64-1.x86_64.rpm)    # step-3: verify download"
+
+	doit "/bin/sudo rpm -ivh ${download_name}   # step-4: install new version"
+
+	doit "rpm -q google-chrome-stable           # step-5: display newly installed version"
+fi
+
+
+# tidying up and ending ------------------------------------------------------------------
+
+end_epoch=$(date +%s)
+
+tstamp "total duration $(elapsed_time ${start_epoch} ${end_epoch})"
+tstamp "completed"
+
+# Switch stdout and stderr back to report results ONLY if something failed
+
+if [ "${failed}" = "true" ]; then
+        exec 1>&3
+        exec 2>&4
+        < ${log} mail -s "${cmd} on $(hostname)" ${notify}
+fi
+
+
