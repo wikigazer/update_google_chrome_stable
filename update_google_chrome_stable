@@ -1,14 +1,20 @@
 #! /bin/sh
 
-# Name    update_google_chrome_stable
-# Author  Paul Blackburn
-# Purpose Update google-chrome-stable
-version=1.1
-# Updated Wed  2 Sep 12:33:13 BST 2026
+# Name		update_google_chrome_stable
+# Author	Paul Blackburn
+# Purpose	Update google-chrome-stable installing with "rpm -ivh"
+# Reference	https://github.com/wikigazer/update_google_chrome_stable/tree/main
+version=1.4
+# Updated	Sun  6 Sep 14:54:49 BST 2026
 
-# Updates
-# 2026_09_02  bugfix wget d/l, added "urpmi.update -a" to re-sync local urpmi lists
-# 2026_08_29  Now check we have google-chrome-stable URPMI repo configured
+# 2026_09_06	use ~/Downloads/google/google-chrome-stable/ for d/l
+# 2026_09_06	download Google's Linux package sigining key
+# 2026_09_03	added download_and_install function
+# 2026_09_02	bugfix wget d/l, added "urpmi.update -a" to re-sync local urpmi lists
+# 2026_08_29	Now check we have google-chrome-stable URPMI repo configured
+
+# To do
+# 2026_09_06	Think of more to do
 
 
 # functions -------------------------------------------------------------
@@ -127,6 +133,39 @@ trap_cleanup () {                # tidy up on receipt of signal (ctrl-C, etc)
         exit 1
 }
 
+download_and_install() {         # google-chrome-stable
+
+	basename="http://dl.google.com/linux/chrome/rpm/stable/x86_64/${package}-"
+        suffixname="-1.x86_64.rpm"
+        URL=${basename}${package_version_available}${suffixname}
+
+	download_dir="~/Downloads/google"
+	if [ -d ${download_dir} ]; then
+		tstamp "Download directory exists: ~/Downloads/google"
+	else
+		doit "mkdir -p ${download_dir}    # create download directory"
+	fi
+#        download_name="~/Downloads/${package}-${package_version_available}${suffixname}"
+        download_name="${download_dir}/${package}-${package_version_available}${suffixname}"
+
+	if [ "${installed_package_version}" = "not installed" ]; then
+		tstamp "Skipping step-1: remove current version"
+	else
+		doit "/bin/sudo urpme google-chrome-stable  # step-1: remove current version of google-chrome-stable"
+	fi
+
+        doit "wget -O - ${URL} >${download_name}    # step-2: download new version overwriting previous if any"
+
+        doit "ls -lh ${download_name}               # step-2b: list downloaded rpm file"
+
+        doit "rpm --checksig -v  ${download_name}   # step-3: verify download. Check for valid rpm signatures"
+
+        doit "/bin/sudo rpm -ivh ${download_name}   # step-4: install new version"
+
+        doit "rpm -q google-chrome-stable           # step-5: display newly installed version"
+}
+
+
 # end functions section
 
 # set initial values ----------------------------------------------------------------------
@@ -178,13 +217,13 @@ tstamp "commenced $(dirname ${0})/${cmd} version ${version} on $(date '+%a %d %h
 tstamp "Check we are running on Linux"
 os=$(uname)
 
-if [ "${os}" != "Linux" ]; then
-        fatal "This is ${os} but we want Linux! Bye-bye!"
-else
+if [ "${os}" = "Linux" ]; then
         tstamp "Good news: this is Linux and we are happy penguins! :-)"
+else
+        fatal "This is ${os} but we need Linux! Bye-bye!"
 fi
 
-tstamp "Check for machine type: only supported on x86"
+tstamp "Check for machine type: only supported on x86_64"
 machine=$(uname -m)
 case ${machine} in
 	x86_64 )
@@ -314,10 +353,12 @@ else
 	warning "No URPMI repository configuration for google-chrome-stable found. Adding now."
 	doit "urpmi.addmedia --update google-chrome http://dl.google.com/linux/chrome/rpm/stable/$(uname -m | sed -e "s/i.86/i386/")     # define Google Chrome Stable URPMI source"
 fi
+doit "/bin/sudo rpm -import https://dl-ssl.google.com/linux/linux_signing_key.pub  # import Google's Linux package sigining key"
 
 doit "urpmq --list-media | grep chrome  # list URPMI repo name for google-chrome-stable"
 
 doit "/bin/sudo urpmi.update -a  # update all media for list of available packages"
+
 
 tstamp "Determine currently installed google-chrome-stable version (if any)"
 
@@ -333,38 +374,25 @@ else
 fi
 
 
-package_name_and_version=$(rpm -q ${package})
-installed_package_version=$(echo ${package_name_and_version} | sed -e "s/${package}-//" -e "s/-1$//")
+if [ "$(rpm -q ${package})" = "package "${package}" is not installed" ]; then
+	warning "package "${package}" is not installed"
+	installed_package_version="not installed"
+else
+	package_name_and_version=$(rpm -q ${package})
+	installed_package_version=$(echo ${package_name_and_version} | sed -e "s/${package}-//" -e "s/-1$//")
+fi
 
 package_version_available=$(urpmq -i ${package} 2> /dev/null | grep Version | awk '{print $3}')
 
 tstamp "package version  available is: ${package_version_available}"
 tstamp "package version  installed is: ${installed_package_version}"
 
-if [ ${package_version_available} = ${installed_package_version} ]; then
+if [ ${package_version_available} = "${installed_package_version}" ]; then
 	warning "No new version available"
 else
 	tstamp "Current version is ${installed_package_version} and new version ${package_version_available} is now available. Installing new version."
 
-	basename="http://dl.google.com/linux/chrome/rpm/stable/x86_64/${package}-"
-	suffixname="-1.x86_64.rpm"
-	URL=${basename}${package_version_available}${suffixname}
-	download_name="~/Downloads/${package}-${package_version_available}${suffixname}"
-
-	doit "/bin/sudo urpme google-chrome-stable  # step-1: remove current version of google-chrome-stable"
-	doit "(cd ~/Downloads && wget -O - ${URL} >${download_name})       # step-2: download new version (overwriting prervious if any)"
-
-##doit "(cd ~/Downloads && wget http://dl.google.com/linux/chrome/rpm/stable/x86_64/google-chrome-stable-152.0.7977.64-1.x86_64.rpm)    # step-2: download new version"
-
-	doit "ls -lh ${download_name}               # step-2b: list downloaded rpm file"
-
-	doit "rpm --checksig -v  ${download_name}   # step-3: verify download"
-
-## doit "(cd ~/Downloads && rpm --checksig -v google-chrome-stable-152.0.7977.64-1.x86_64.rpm)    # step-3: verify download"
-
-	doit "/bin/sudo rpm -ivh ${download_name}   # step-4: install new version"
-
-	doit "rpm -q google-chrome-stable           # step-5: display newly installed version"
+	download_and_install
 fi
 
 
