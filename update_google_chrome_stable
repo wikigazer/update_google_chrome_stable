@@ -4,9 +4,10 @@
 # Author	Paul Blackburn
 # Purpose	Update google-chrome-stable installing with "rpm -ivh"
 # Reference	https://github.com/wikigazer/update_google_chrome_stable/tree/main
-version=1.4
-# Updated	Sun  6 Sep 14:54:49 BST 2026
+version=1.5
+# Updated	Tue  1 Dec 15:15:01 GMT 2026
 
+# 2026_12_01	Use /bin/sudo for addmedia for new install
 # 2026_09_06	use ~/Downloads/google/google-chrome-stable/ for d/l
 # 2026_09_06	download Google's Linux package sigining key
 # 2026_09_03	added download_and_install function
@@ -351,7 +352,7 @@ if [ $? = 0 ]; then
 	tstamp "found URPMI repository configuration for google-chrome-stable"
 else
 	warning "No URPMI repository configuration for google-chrome-stable found. Adding now."
-	doit "urpmi.addmedia --update google-chrome http://dl.google.com/linux/chrome/rpm/stable/$(uname -m | sed -e "s/i.86/i386/")     # define Google Chrome Stable URPMI source"
+	doit "/bin/sudo urpmi.addmedia --update google-chrome http://dl.google.com/linux/chrome/rpm/stable/$(uname -m | sed -e "s/i.86/i386/")     # define Google Chrome Stable URPMI source"
 fi
 doit "/bin/sudo rpm -import https://dl-ssl.google.com/linux/linux_signing_key.pub  # import Google's Linux package sigining key"
 
@@ -387,7 +388,7 @@ package_version_available=$(urpmq -i ${package} 2> /dev/null | grep Version | aw
 tstamp "package version  available is: ${package_version_available}"
 tstamp "package version  installed is: ${installed_package_version}"
 
-if [ ${package_version_available} = "${installed_package_version}" ]; then
+if [ "${package_version_available}" = "${installed_package_version}" ]; then
 	warning "No new version available"
 else
 	tstamp "Current version is ${installed_package_version} and new version ${package_version_available} is now available. Installing new version."
